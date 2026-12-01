@@ -48,7 +48,7 @@
     "secretlint": "^13.0.6"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.3",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.2.3",
     "@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
     "@typescript-eslint/eslint-plugin": "^5.38.0",
