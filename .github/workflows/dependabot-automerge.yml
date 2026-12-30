@@ -1,0 +1,65 @@
+---
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  automerge:
+    name: Arm Dependabot auto-merge
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.repository == 'AlbanAndrieu/ansible-jenkins-slave-docker' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Read Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Create release App token
+        id: app-token
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Enable auto-merge (squash)
+        if: >-
+          steps.app-token.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          # Never arm native auto-merge if no enforced required checks are known.
+          required="$(gh api "repos/${GITHUB_REPOSITORY}/rules/branches/${BASE_REF}" --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]?] | length')"
+          if [[ ! "$required" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::No active ruleset with required checks; automated merge is not armed."
+            exit 0
+          fi
+          if [[ "$(gh api "repos/${GITHUB_REPOSITORY}" --jq .allow_auto_merge)" != "true" ]]; then
+            echo "::warning::Repository native auto-merge is disabled; no merge was armed."
+            exit 0
+          fi
+          gh pr merge --auto --squash --match-head-commit "${PR_HEAD}" "${PR_URL}"
